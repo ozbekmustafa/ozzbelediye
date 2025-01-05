@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Belediye Chatbot</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .chat-container {
+            height: 500px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        .message {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .user-message {
+            background-color: #e3f2fd;
+            margin-left: 20%;
+        }
+        .bot-message {
+            background-color: #f5f5f5;
+            margin-right: 20%;
+        }
+        .message-time {
+            font-size: 0.8em;
+            color: #666;
+        }
+        .message-info {
+            font-size: 0.8em;
+            color: #666;
+            margin-top: 5px;
+            font-style: italic;
+        }
+        .examples-container {
+            margin-top: 20px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        .example-message {
+            cursor: pointer;
+            padding: 5px;
+            margin: 5px 0;
+            border-radius: 3px;
+            background-color: #f8f9fa;
+        }
+        .example-message:hover {
+            background-color: #e9ecef;
+        }
+        .error {
+            color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mt-5">
+        <h1 class="text-center mb-4">Belediye Chatbot</h1>
+        
+        <div class="row">
+            <div class="col-md-8">
+                <div class="chat-container" id="chatContainer">
+                    <!-- Mesajlar buraya eklenecek -->
+                </div>
+                
+                <div class="input-group mb-3">
+                    <input type="text" id="messageInput" class="form-control" 
+                           placeholder="Mesajınızı yazın..." aria-label="Mesaj">
+                    <button class="btn btn-primary" type="button" id="sendButton">Gönder</button>
+                </div>
+            </div>
+            
+            <div class="col-md-4">
+                <div class="examples-container">
+                    <h5>Örnek Mesajlar</h5>
+                    <div id="exampleMessages">
+                        <!-- Örnek mesajlar buraya eklenecek -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const chatContainer = document.getElementById('chatContainer');
+            const messageInput = document.getElementById('messageInput');
+            const sendButton = document.getElementById('sendButton');
+            const exampleMessages = document.getElementById('exampleMessages');
+
+            // Örnek mesajları yükle
+            fetch('/api/ornekler')
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.success) {
+                        console.error('Örnekler yüklenirken hata:', data.error);
+                        return;
+                    }
+                    data.ornekler.forEach(ornek => {
+                        const div = document.createElement('div');
+                        div.className = 'example-message';
+                        div.textContent = ornek;
+                        div.onclick = () => messageInput.value = ornek;
+                        exampleMessages.appendChild(div);
+                    });
+                })
+                .catch(error => {
+                    console.error('Örnekler yüklenirken hata:', error);
+                });
+
+            // Mesaj gönderme fonksiyonu
+            function sendMessage() {
+                const message = messageInput.value.trim();
+                if (!message) return;
+
+                // Kullanıcı mesajını ekle
+                addMessage(message, 'user-message');
+                messageInput.value = '';
+
+                // Chatbot'a mesaj gönder
+                fetch('/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ message: message })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (!data.success) {
+                        addMessage(data.error, 'bot-message error');
+                        return;
+                    }
+                    
+                    // Chatbot yanıtını ekle
+                    addMessage(data.response, 'bot-message', {
+                        departman: data.departman,
+                        mesaj_tipi: data.mesaj_tipi
+                    });
+                })
+                .catch(error => {
+                    console.error('Hata:', error);
+                    addMessage('Üzgünüm, bir hata oluştu. Lütfen tekrar deneyin.', 'bot-message error');
+                });
+            }
+
+            // Mesaj ekleme fonksiyonu
+            function addMessage(message, className, info = null) {
+                const div = document.createElement('div');
+                div.className = `message ${className}`;
+                
+                const messageText = document.createElement('div');
+                messageText.textContent = message;
+                div.appendChild(messageText);
+                
+                if (info && className === 'bot-message') {
+                    const infoDiv = document.createElement('div');
+                    infoDiv.className = 'message-info';
+                    infoDiv.textContent = `Departman: ${info.departman} | Mesaj Tipi: ${info.mesaj_tipi}`;
+                    div.appendChild(infoDiv);
+                }
+                
+                const timeDiv = document.createElement('div');
+                timeDiv.className = 'message-time';
+                timeDiv.textContent = new Date().toLocaleTimeString();
+                div.appendChild(timeDiv);
+                
+                chatContainer.appendChild(div);
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
+
+            // Event listeners
+            sendButton.addEventListener('click', sendMessage);
+            messageInput.addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+        });
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html> 

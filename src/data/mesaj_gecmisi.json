@@ -1,0 +1,107 @@
+[
+  {
+    "tarih": "2025-01-06 01:41:53",
+    "kullanici_mesaji": "Otobüs saatleri hakkında bilgi almak istiyorum",
+    "departman": "ulaşım hizmetleri",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "ulaşım hizmetleri ekiplerimiz size en kısa sürede bilgi verecektir. Hangi hat, güzergah veya sefer saatleri hakkında bilgi almak istediğinizi belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:42:09",
+    "kullanici_mesaji": "otobüsler eski",
+    "departman": "ulaşım hizmetleri",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "ulaşım hizmetleri ekiplerimiz size en kısa sürede bilgi verecektir. Hangi hat, güzergah veya sefer saatleri hakkında bilgi almak istediğinizi belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:42:22",
+    "kullanici_mesaji": "otobüsler geç geliyor",
+    "departman": "ulaşım hizmetleri",
+    "mesaj_tipi": "şikayet",
+    "chatbot_yaniti": "Ulaşım ile ilgili yaşadığınız sorunu ulaşım hizmetleri ekiplerimize ilettik. Ekiplerimiz konuyu inceleyip en kısa sürede çözüm üretecektir. Sorunun yaşandığı hat numarası, durak veya güzergah bilgisini paylaşabilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:42:33",
+    "kullanici_mesaji": "Seyyar satıcılar rahatsızlık veriyor",
+    "departman": "zabıta",
+    "mesaj_tipi": "şikayet",
+    "chatbot_yaniti": "Güvenlik/düzen sorunu için üzgünüz, zabıta ekiplerimiz en kısa sürede gerekli kontrolleri yapıp çözüm üretecektir. Sorunun yaşandığı yeri ve zamanı detaylı olarak belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:43:28",
+    "kullanici_mesaji": "sen kimsin",
+    "departman": "genel",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "Hangi konuda bilgi veya destek istediğinizi anlayamadım. Lütfen talebinizi daha detaylı açıklar mısınız?"
+  },
+  {
+    "tarih": "2025-01-06 01:44:46",
+    "kullanici_mesaji": "Sokağımızda çöpler birikmiş, temizlenmesi gerekiyor",
+    "departman": "temizlik işleri",
+    "mesaj_tipi": "talep",
+    "chatbot_yaniti": "Temizlik hizmeti talebinizi aldık, temizlik işleri ekiplerimiz en kısa sürede değerlendirip çözüm üretecektir. Hizmetin gerekli olduğu bölgenin tam adresini ve varsa özel durumları belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:44:48",
+    "kullanici_mesaji": "Parkta bank kırılmış",
+    "departman": "park ve bahçeler",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "park ve bahçeler ekiplerimiz hizmetlerimiz hakkında size en kısa sürede bilgi verecektir. Hangi park/bahçe veya hizmet hakkında bilgi almak istediğinizi belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:44:52",
+    "kullanici_mesaji": "Otobüs saatleri hakkında bilgi almak istiyorum",
+    "departman": "ulaşım hizmetleri",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "ulaşım hizmetleri ekiplerimiz size en kısa sürede bilgi verecektir. Hangi hat, güzergah veya sefer saatleri hakkında bilgi almak istediğinizi belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:44:56",
+    "kullanici_mesaji": "Yeni çöp konteyneri talep ediyoruz",
+    "departman": "temizlik işleri",
+    "mesaj_tipi": "talep",
+    "chatbot_yaniti": "Temizlik hizmeti talebinizi aldık, temizlik işleri ekiplerimiz en kısa sürede değerlendirip çözüm üretecektir. Hizmetin gerekli olduğu bölgenin tam adresini ve varsa özel durumları belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:44:59",
+    "kullanici_mesaji": "Su kesintisi ne zaman bitecek?",
+    "departman": "su ve kanalizasyon",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "su ve kanalizasyon ekiplerimiz size en kısa sürede bilgi verecektir. Hangi bölge veya hizmet hakkında bilgi almak istediğinizi belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:45:02",
+    "kullanici_mesaji": "İmar durumu öğrenmek istiyorum",
+    "departman": "genel",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "Hangi konuda bilgi veya destek istediğinizi anlayamadım. Lütfen talebinizi daha detaylı açıklar mısınız?"
+  },
+  {
+    "tarih": "2025-01-06 01:45:04",
+    "kullanici_mesaji": "Sosyal yardım başvurusu yapmak istiyorum",
+    "departman": "sosyal hizmetler",
+    "mesaj_tipi": "talep",
+    "chatbot_yaniti": "Sosyal hizmet talebinizi aldık, sosyal hizmetler ekiplerimiz sizinle iletişime geçip ihtiyaçlarınızı detaylı olarak öğrenecek ve çözüm üretecektir. Size en kısa sürede yardımcı olacağız. İletişim için tercih ettiğiniz bir telefon numarası var mı?"
+  },
+  {
+    "tarih": "2025-01-06 01:45:09",
+    "kullanici_mesaji": "Seyyar satıcılar rahatsızlık veriyor",
+    "departman": "zabıta",
+    "mesaj_tipi": "şikayet",
+    "chatbot_yaniti": "Güvenlik/düzen sorunu için üzgünüz, zabıta ekiplerimiz en kısa sürede gerekli kontrolleri yapıp çözüm üretecektir. Sorunun yaşandığı yeri ve zamanı detaylı olarak belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:45:21",
+    "kullanici_mesaji": "Kaldırımlar bozuk, tamir edilmesi gerekiyor",
+    "departman": "fen işleri",
+    "mesaj_tipi": "talep",
+    "chatbot_yaniti": "Altyapı/yol çalışması talebinizi aldık, fen işleri ekiplerimiz en kısa sürede değerlendirip çözüm üretecektir. Çalışma yapılmasını istediğiniz yerin tam konumunu ve öncelikli ihtiyaçları belirtebilir misiniz?"
+  },
+  {
+    "tarih": "2025-01-06 01:45:30",
+    "kullanici_mesaji": "erzene mahallesi",
+    "departman": "genel",
+    "mesaj_tipi": "bilgi isteme",
+    "chatbot_yaniti": "Hangi konuda bilgi veya destek istediğinizi anlayamadım. Lütfen talebinizi daha detaylı açıklar mısınız?"
+  }
+]
