@@ -196,13 +196,13 @@ class ConversationManager:
         
         update_fields = {}
         for key, value in updates.items():
-            update_fields[f'active_conversation.{key}'] = value
+            # konum anahtarını adres olarak kaydet
+            if key == 'konum':
+                update_fields['active_conversation.adres'] = value
+                update_fields['active_conversation.adres_bekleniyor'] = False
+            else:
+                update_fields[f'active_conversation.{key}'] = value
         update_fields['last_activity'] = datetime.now()
-        
-        # Eğer konum bilgisi varsa, adres alanını güncelle
-        if 'konum' in updates:
-            update_fields['active_conversation.adres'] = updates['konum']
-            update_fields['active_conversation.adres_bekleniyor'] = False
         
         # Eğer açıklama varsa, açıklama alanını güncelle
         if 'aciklama' in updates:

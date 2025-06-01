@@ -80,7 +80,7 @@ class WebhookIsleyici:
             return
             
         # Adres kontrolü
-        if self.chatbot.nlp_model.adres_kontrol(message_text.lower()):
+        if (durum and durum.get('adres_bekleniyor') == True) or self.chatbot.nlp_model.adres_kontrol(message_text.lower()):
             self._adres_kontrol_isle(message_text, chat_id, durum)
             return
             
@@ -179,7 +179,7 @@ class WebhookIsleyici:
         if durum:
             # Fotoğrafları kaydet
             fotograflar = durum.get('fotograflar', [])
-            fotograflar.append(image_id)
+            fotograflar.append(image_data)
             self.chatbot.conversation_manager.update_conversation_state(chat_id, {
                 'fotograflar': fotograflar
             })
@@ -193,7 +193,7 @@ class WebhookIsleyici:
         # Yeni konuşma başlat
         self.chatbot.conversation_manager.create_conversation(chat_id)
         self.chatbot.conversation_manager.update_conversation_state(chat_id, {
-            'fotograflar': [image_id],
+            'fotograflar': [image_data],
             'aciklama_bekleniyor': True
         })
         yanit = "Fotoğrafınız alındı. Lütfen yaşadığınız sorunu detaylı bir şekilde açıklayınız."
@@ -204,20 +204,27 @@ class WebhookIsleyici:
         """Açıklama bekleniyor durumunu işler"""
         print("DURUM: Açıklama bekleniyor durumunda mesaj alındı")
         
+        # Açıklamayı analiz et
+        siniflandirma_sonucu = self.chatbot.mesaj_siniflandir(message_text)
+        
         # Konuşma durumunu güncelle
-        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+        yeni_durum = {
             'aciklama': message_text,
-            'aciklama_bekleniyor': False
-        })
+            'aciklama_bekleniyor': False,
+            'son_departman': siniflandirma_sonucu.departman,
+            'son_kategori': siniflandirma_sonucu.kategori,
+            'son_mesaj_tipi': siniflandirma_sonucu.kategori.lower()
+        }
+            
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
         
         # Eğer adres zaten varsa talebi tamamla
         if durum.get('adres'):
-            self._talep_tamamla(chat_id, durum)
+            self._talep_tamamla(chat_id, yeni_durum)
             return
             
         # Adres iste
         print("Adres isteniyor...")
-        yeni_durum = durum.copy()  # Mevcut durumu kopyala
         yeni_durum['adres_bekleniyor'] = True
         self.chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
         yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
@@ -230,7 +237,7 @@ class WebhookIsleyici:
         if durum and durum.get('adres_bekleniyor') == True:
             print("Adres bekleniyor durumunda adres alındı")
             # Adres mesajını kaydet
-            self.chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
+            #self.chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
             self._talep_tamamla(chat_id, durum)
             return
             
