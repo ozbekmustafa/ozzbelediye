@@ -1,69 +1,114 @@
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 import torch
 import numpy as np
+import json
+import os
+from .openai_siniflandirici import OpenAISiniflandirici
+from typing import Dict, Any
 
 class TurkceNLP:
     def __init__(self):
-        # Etiketleri ve anahtar kelimeleri tanımla
+        # Model ve tokenizer yolları
+        self.model_name = "dbmdz/bert-base-turkish-cased"
+        self.kategori_model_path = "models/kategori"
+        self.departman_model_path = "models/departman"
+        self.tokenizer_path = "models/tokenizer"
+        
+        # Etiketleri tanımla
         self.mesaj_tipleri = ["şikayet", "talep", "öneri", "bilgi isteme"]
         self.departmanlar = ["Temizlik İşleri", "Park ve Bahçeler", "Fen İşleri", "Zabıta", "Su ve Kanalizasyon", "Veteriner İşleri", "Diğer"]
         
-        # Departman anahtar kelimeleri
-        self.departman_keywords = {
-            "Temizlik İşleri": ["çöp", "temizlik", "temiz", "süpürme", "atık", "konteyner", "pislik", "koku", "çöpler", "kirli", "sokak temizliği", "toplansın", "toplanmıyor"],
-            "Park ve Bahçeler": ["park", "bahçe", "ağaç", "çim", "yeşil alan", "bank", "oyun parkı", "çocuk parkı", "parklar", "ağaçlandırma", "peyzaj", "bank", "oturma", "spor aletleri"],
-            "Fen İşleri": ["yol", "kaldırım", "asfalt", "kazı", "altyapı", "üstyapı", "inşaat", "lamba", "ışık", "sokak lambası", "aydınlatma", "çukur", "tamir", "bozuk", "yollar", "sokak lambaları"],
-            "Zabıta": ["seyyar", "satıcı", "işgal", "gürültü", "denetim", "ruhsat", "zabıta", "dilenci", "düzen", "seyyar satıcı", "işgaliye", "kaçak"],
-            "Su ve Kanalizasyon": ["su", "kanalizasyon", "rögar", "kanal", "tıkanma", "kesinti", "patlak", "taşma", "su kesintisi", "su baskını", "su arıza", "su sızıntı", "atık su"],
-            "Veteriner İşleri": ["sokak hayvanı", "sokak hayvanları", "kedi", "köpek", "hayvan", "veteriner", "aşı", "kısırlaştırma", "sahipsiz", "başıboş", "kuduz", "barınak", "besleme", "yaralı hayvan", "toplanma", "toplama", "toplanması", "hayvanların toplanması", "hayvan toplama", "rahatsızlık", "hayvanlar rahatsızlık", "hayvan rahatsızlık"],
-            "Diğer": []
-        }
+        # Etiketleri yükle
+        self.kategori_labels = self._load_labels('models/kategori_labels.json')
+        self.departman_labels = self._load_labels('models/departman_labels.json')
         
-        # Mesaj tipi anahtar kelimeleri
-        self.mesaj_tipi_keywords = {
-            "şikayet": ["şikayet", "kötü", "bozuk", "arıza", "sorun", "problem", "rahatsız", "yetersiz", "eksik", "pis", "kirli", "yok", "çalışmıyor", "yapılmıyor", "berbat", "rezalet", "yanmıyor", "kırık", "tehlikeli", "düzensiz", "bakımsız", "saldırgan", "tehdit", "zarar", "rahatsızlık veriyor", "kokuyor", "toplanmıyor", "pis", "toplansın"],
-            "talep": ["talep", "istiyorum", "rica", "yapılması", "lazım", "gerek", "ihtiyaç", "lütfen", "yapılsın", "konulsun", "istek", "yapılmalı", "istiyoruz", "olsun", "yapın", "rica ediyorum", "talep ediyorum", "istirham", "gerekiyor", "toplanması", "alınması", "götürülmesi", "toplansın"],
-            "öneri": ["öneri", "önerim", "yapılsa", "olsa", "güzel olur", "iyi olur", "yapılabilir", "daha iyi", "şöyle olsa", "keşke", "yapılsa", "olsa", "öneriyorum", "tavsiye", "iyileştirme", "geliştirilmeli"],
-            "bilgi isteme": ["bilgi", "nasıl", "ne zaman", "nerede", "kimden", "nedir", "ne durumda", "ne oldu", "ne aşamada", "hangi", "kaç", "kim", "ne kadar", "ne zaman yapılacak", "ne zaman gelecek"]
-        }
+        # OpenAI sınıflandırıcıyı başlat
+        self.openai_siniflandirici = OpenAISiniflandirici()
         
+        # Modelleri yükle
+        self._modelleri_yukle()
+        
+    def _load_labels(self, file_path: str) -> Dict[str, Any]:
+        """JSON etiket dosyasını yükler"""
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"Etiket dosyası yüklenirken hata: {e}")
+            return {}
+            
+    def _modelleri_yukle(self):
+        """Eğitilmiş modelleri yükler"""
+        try:
+            # Tokenizer'ı yükle
+            self.tokenizer = AutoTokenizer.from_pretrained(self.tokenizer_path)
+            
+            # Kategori modelini yükle
+            self.kategori_model = AutoModelForSequenceClassification.from_pretrained(self.kategori_model_path)
+            self.kategori_model.eval()
+            
+            # Departman modelini yükle
+            self.departman_model = AutoModelForSequenceClassification.from_pretrained(self.departman_model_path)
+            self.departman_model.eval()
+            
+            print("Modeller başarıyla yüklendi.")
+            
+        except Exception as e:
+            print(f"Model yüklenirken hata oluştu: {e}")
+            raise e
+            
     def mesaj_siniflandir(self, mesaj):
-        """Mesajı anahtar kelimelere göre sınıflandırır"""
+        """Mesajı BERT modeli ile sınıflandırır"""
         mesaj = mesaj.lower()
         print(f"\nMesaj analiz ediliyor: {mesaj}")
         
-        # Departman tespiti
-        departman_puanlar = {dep: 0 for dep in self.departmanlar}
-        for dep, keywords in self.departman_keywords.items():
-            for keyword in keywords:
-                if keyword.lower() in mesaj:
-                    departman_puanlar[dep] += 3  # Temel puan
-                    if keyword.lower() in mesaj.split():  # Tam kelime eşleşmesi
-                        departman_puanlar[dep] += 2  # Ekstra puan
-                        
-        print(f"Departman puanları: {departman_puanlar}")
-        
-        # En yüksek puanlı departmanı seç
-        max_puan = max(departman_puanlar.values())
-        departman = "Bilinmiyor" if max_puan == 0 else max(departman_puanlar.items(), key=lambda x: x[1])[0]
+        try:
+            # BERT modeli ile sınıflandırma
+            inputs = self.tokenizer(mesaj, return_tensors="pt", padding=True, truncation=True, max_length=128)
             
-        # Mesaj tipi tespiti
-        mesaj_tipi_puanlar = {tip: 0 for tip in self.mesaj_tipleri}
-        for tip, keywords in self.mesaj_tipi_keywords.items():
-            for keyword in keywords:
-                if keyword.lower() in mesaj:
-                    mesaj_tipi_puanlar[tip] += 3  # Temel puan
-                    if keyword.lower() in mesaj.split():  # Tam kelime eşleşmesi
-                        mesaj_tipi_puanlar[tip] += 2  # Ekstra puan
-                    
-        print(f"Mesaj tipi puanları: {mesaj_tipi_puanlar}")
-        
-        # En yüksek puanlı mesaj tipini seç
-        max_puan = max(mesaj_tipi_puanlar.values())
-        mesaj_tipi = "şikayet" if max_puan == 0 else max(mesaj_tipi_puanlar.items(), key=lambda x: x[1])[0]  # Varsayılan olarak şikayet
+            # Kategori tahmini
+            with torch.no_grad():
+                kategori_cikti = self.kategori_model(**inputs)
+                kategori_logits = kategori_cikti.logits
+                kategori_tahmin = torch.argmax(kategori_logits, dim=1).item()
+                kategori = self.kategori_labels[str(kategori_tahmin)]
+                kategori_guven = torch.nn.functional.softmax(kategori_logits, dim=1)[0][kategori_tahmin].item()
             
-        print(f"Seçilen: Departman={departman}, Mesaj Tipi={mesaj_tipi}")
-        return departman, mesaj_tipi
+            # Departman tahmini
+            with torch.no_grad():
+                departman_cikti = self.departman_model(**inputs)
+                departman_logits = departman_cikti.logits
+                departman_tahmin = torch.argmax(departman_logits, dim=1).item()
+                departman = self.departman_labels[str(departman_tahmin)]
+                departman_guven = torch.nn.functional.softmax(departman_logits, dim=1)[0][departman_tahmin].item()
+            
+            print(f"BERT sınıflandırma sonucu: Departman={departman} (Güven: {departman_guven:.2f}), Kategori={kategori} (Güven: {kategori_guven:.2f})")
+            
+            # Güven skoru düşükse OpenAI ile sınıflandır
+            if departman_guven < 0.5 or kategori_guven < 0.5:
+                print("Güven skoru düşük, OpenAI ile sınıflandırma deneniyor...")
+                openai_sonuc = self.openai_siniflandirici.siniflandir(mesaj, kategori_guven, departman_guven)
+                
+                if openai_sonuc:
+                    print(f"OpenAI sınıflandırma sonucu: Departman={openai_sonuc['departman']}, Kategori={openai_sonuc['kategori']}")
+                    return openai_sonuc['departman'], openai_sonuc['kategori']
+            
+            return departman, kategori
+            
+        except Exception as e:
+            print(f"BERT sınıflandırma hatası: {e}")
+            
+            # Hata durumunda OpenAI ile sınıflandırmayı dene
+            print("Hata nedeniyle OpenAI ile sınıflandırma deneniyor...")
+            openai_sonuc = self.openai_siniflandirici.siniflandir(mesaj)
+            
+            if openai_sonuc:
+                print(f"OpenAI sınıflandırma sonucu: Departman={openai_sonuc['departman']}, Kategori={openai_sonuc['kategori']}")
+                return openai_sonuc['departman'], openai_sonuc['kategori']
+            
+            # OpenAI de başarısız olursa varsayılan değerleri döndür
+            print("Sınıflandırma başarısız, varsayılan değerler döndürülüyor...")
+            return "Diğer", "bilgi isteme"
         
     def adres_kontrol(self, mesaj):
         """Mesajın adres içerip içermediğini kontrol eder"""
@@ -73,7 +118,20 @@ class TurkceNLP:
             "küme evleri", "köy", "belde", "ilçe", "semt", "bölge", "girişi", "çıkışı", "kavşak", "mevki",
             "asfaltı", "caddesi", "sokağı", "mahallesi"
         ]
-        return any(kelime in mesaj.lower() for kelime in adres_kelimeleri)
+        
+        # Mesajı küçük harfe çevir ve kelimelere ayır
+        mesaj_kelimeler = mesaj.lower().split()
+        
+        # Her kelime için tam eşleşme kontrolü yap
+        for kelime in mesaj_kelimeler:
+            # Kelimeyi temizle (noktalama işaretlerini kaldır)
+            temiz_kelime = ''.join(c for c in kelime if c.isalnum())
+            
+            # Adres kelimeleriyle tam eşleşme kontrolü
+            if temiz_kelime in adres_kelimeleri:
+                return True
+                
+        return False
         
     def aciklama_yeterli(self, mesaj):
         """Açıklamanın yeterli detay içerip içermediğini kontrol eder"""

@@ -1,15 +1,465 @@
 from flask import Flask, render_template, request, jsonify
 from flask_cors import CORS
-from src.chatbot.chatbot import BelediyeChatbot
+from src.chatbot.chatbot import BelediyeChatbot, MesajTipi, Departman
 import os
 from dotenv import load_dotenv
+from typing import Dict, Any, List, Optional, Union
+from dataclasses import dataclass
+from enum import Enum
+from datetime import datetime
 
 # .env dosyasını yükle
 load_dotenv()
 
+class MesajTuru(Enum):
+    """Mesaj türlerini tanımlar"""
+    TEXT = "text"
+    INTERACTIVE = "interactive"
+    REPLY = "reply"
+    LOCATION = "location"
+    IMAGE = "image"
+
+@dataclass
+class WebhookVeri:
+    """Webhook verilerini tutar"""
+    messages: List[Dict[str, Any]]
+    status: str = "success"
+    error: Optional[str] = None
+
+class WebhookIsleyici:
+    """Webhook isteklerini işler"""
+    def __init__(self, chatbot: BelediyeChatbot):
+        self.chatbot = chatbot
+        
+    def mesaj_isle(self, message: Dict[str, Any]) -> None:
+        """Gelen mesajı işler"""
+        if message.get('from_me', False):
+            print("Kendi gönderdiğimiz mesaj, işlenmeyecek")
+            return
+            
+        print("\n--- Yeni Mesaj İşleniyor ---")
+        message_type = message.get('type')
+        chat_id = message.get('chat_id', '').split('@')[0]
+        
+        if message_type == MesajTuru.TEXT.value:
+            self._metin_mesaji_isle(message, chat_id)
+        elif message_type in [MesajTuru.INTERACTIVE.value, MesajTuru.REPLY.value]:
+            self._buton_mesaji_isle(message, chat_id)
+        elif message_type == MesajTuru.LOCATION.value:
+            self._konum_mesaji_isle(message, chat_id)
+        elif message_type == MesajTuru.IMAGE.value:
+            self._fotograf_mesaji_isle(message, chat_id)
+            
+    def _metin_mesaji_isle(self, message: Dict[str, Any], chat_id: str) -> None:
+        """Metin mesajını işler"""
+        print("\n=== METİN MESAJI ALINDI ===")
+        message_text = message.get('text', {}).get('body', '')
+        print(f"Mesaj içeriği: {message_text}")
+        
+        # Konuşma durumunu kontrol et
+        durum = self.chatbot.conversation_manager.get_conversation_state(chat_id)
+        
+        # Son mesaj zamanını kontrol et
+        son_mesaj_zamani = self.chatbot.conversation_manager.get_last_message_time(chat_id)
+        simdi = datetime.now()
+        
+        # Eğer aktif konuşma yoksa veya son mesaj 12 saatten eskiyse karşılama mesajı gönder
+        if not durum or (son_mesaj_zamani and (simdi - son_mesaj_zamani).total_seconds() > 43200):  # 43200 saniye = 12 saat
+            self._karsilama_mesaji_isle(chat_id)
+            return
+            
+        # Mesajı kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
+        
+        # Konuşma durumunu kontrol et
+        print(f"Mevcut durum: {durum}")
+        
+        # Açıklama bekleniyor kontrolü
+        if durum and durum.get('aciklama_bekleniyor') == True:
+            self._aciklama_bekleniyor_isle(message_text, chat_id, durum)
+            return
+            
+        # Adres kontrolü
+        if self.chatbot.nlp_model.adres_kontrol(message_text.lower()):
+            self._adres_kontrol_isle(message_text, chat_id, durum)
+            return
+            
+        # Karşılama mesajları kontrolü
+        if self._karsilama_mesaji_mi(message_text):
+            self._karsilama_mesaji_isle(chat_id)
+            return
+            
+        # Teşekkür mesajları kontrolü
+        if self._tesekkur_mesaji_mi(message_text):
+            self._tesekkur_mesaji_isle(chat_id)
+            return
+            
+        # Güle güle mesajları kontrolü
+        if self._gule_gule_mesaji_mi(message_text):
+            self._gule_gule_mesaji_isle(chat_id)
+            return
+            
+        # Anlamlı mesaj kontrolü
+        siniflandirma_sonucu = self.chatbot.mesaj_siniflandir(message_text)
+        if siniflandirma_sonucu.departman != None and siniflandirma_sonucu.kategori != None:
+            self._anlamli_mesaj_isle(message_text, chat_id, siniflandirma_sonucu)
+            return
+            
+        # Mevcut konuşma durumu kontrolü
+        if durum:
+            if self._mevcut_durum_kontrol_isle(message_text, chat_id, durum) == True:
+                return
+            
+        # Hiçbir koşul sağlanmadıysa
+        print("Mesaj anlaşılamadı")
+        self.chatbot.send_text_message(chat_id, "Lütfen talebinizi daha açık bir şekilde belirtir misiniz?")
+        
+    def _buton_mesaji_isle(self, message: Dict[str, Any], chat_id: str) -> None:
+        """Buton mesajını işler"""
+        button_id = None
+        button_title = None
+        
+        if message.get('type') == MesajTuru.REPLY.value:
+            reply_data = message.get('reply', {})
+            if reply_data.get('type') == 'buttons_reply':
+                button_id = reply_data.get('buttons_reply', {}).get('id', '').replace('ButtonsV3:', '')
+                button_title = reply_data.get('buttons_reply', {}).get('title', '')
+            
+        print(f"Buton yanıtı alındı - ID: {button_id}, Title: {button_title}")
+        
+        # Kategori seçimi kontrolü
+        kategori_button_ids = [f"{kategori.lower()}_button" for kategori in self.chatbot.kategori_labels['id_to_kategori'].values()]
+        if button_id in kategori_button_ids:
+            self._mesaj_tipi_secimi_isle(button_title, chat_id)
+            return
+            
+        # Departman seçimi kontrolü
+        departman_button_ids = [f"{departman.lower().replace(' ', '_')}_button" for departman in self.chatbot.departman_labels['id_to_departman'].values()]
+        if button_id in departman_button_ids:
+            self._departman_secimi_isle(button_title, chat_id)
+            return
+            
+    def _konum_mesaji_isle(self, message: Dict[str, Any], chat_id: str) -> None:
+        """Konum mesajını işler"""
+        print("\n=== KONUM MESAJI ALINDI ===")
+        location_data = message.get('location', {})
+        latitude = location_data.get('latitude')
+        longitude = location_data.get('longitude')
+        konum_str = f"Enlem: {latitude}, Boylam: {longitude}"
+        print(f"Konum bilgisi: {konum_str}")
+        
+        # Konum mesajını kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, konum_str, kimden='kullanıcı')
+        
+        # Konuşma durumunu kontrol et
+        durum = self.chatbot.conversation_manager.get_conversation_state(chat_id)
+        if durum and durum.get('adres_bekleniyor') == True:
+            self._konum_ile_talep_tamamla(chat_id, durum, konum_str)
+            return
+            
+        # Yeni konuşma başlat
+        self.chatbot.conversation_manager.create_conversation(chat_id)
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'adres': konum_str,
+            'aciklama_bekleniyor': True
+        })
+        yanit = "Belirttiğiniz konumda yaşadığınız sorunu detaylı bir şekilde açıklayınız."
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _fotograf_mesaji_isle(self, message: Dict[str, Any], chat_id: str) -> None:
+        """Fotoğraf mesajını işler"""
+        print("\n=== FOTOĞRAF MESAJI ALINDI ===")
+        image_data = message.get('image', {})
+        image_id = image_data.get('id')
+        print(f"Fotoğraf ID: {image_id}")
+        
+        # Konuşma durumunu kontrol et
+        durum = self.chatbot.conversation_manager.get_conversation_state(chat_id)
+        if durum:
+            # Fotoğrafları kaydet
+            fotograflar = durum.get('fotograflar', [])
+            fotograflar.append(image_id)
+            self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+                'fotograflar': fotograflar
+            })
+            print(f"Fotoğraf kaydedildi. Toplam fotoğraf sayısı: {len(fotograflar)}")
+            
+            # Eğer adres varsa talebi tamamla
+            if durum.get('adres'):
+                self._fotograf_ile_talep_tamamla(chat_id, durum)
+                return
+                
+        # Yeni konuşma başlat
+        self.chatbot.conversation_manager.create_conversation(chat_id)
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'fotograflar': [image_id],
+            'aciklama_bekleniyor': True
+        })
+        yanit = "Fotoğrafınız alındı. Lütfen yaşadığınız sorunu detaylı bir şekilde açıklayınız."
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _aciklama_bekleniyor_isle(self, message_text: str, chat_id: str, durum: Dict[str, Any]) -> None:
+        """Açıklama bekleniyor durumunu işler"""
+        print("DURUM: Açıklama bekleniyor durumunda mesaj alındı")
+        
+        # Konuşma durumunu güncelle
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'aciklama': message_text,
+            'aciklama_bekleniyor': False
+        })
+        
+        # Eğer adres zaten varsa talebi tamamla
+        if durum.get('adres'):
+            self._talep_tamamla(chat_id, durum)
+            return
+            
+        # Adres iste
+        print("Adres isteniyor...")
+        yeni_durum = durum.copy()  # Mevcut durumu kopyala
+        yeni_durum['adres_bekleniyor'] = True
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
+        yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _adres_kontrol_isle(self, message_text: str, chat_id: str, durum: Optional[Dict[str, Any]]) -> None:
+        """Adres kontrolünü işler"""
+        print("Metin içinde adres tespit edildi")
+        
+        if durum and durum.get('adres_bekleniyor') == True:
+            print("Adres bekleniyor durumunda adres alındı")
+            # Adres mesajını kaydet
+            self.chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
+            self._talep_tamamla(chat_id, durum)
+            return
+            
+        print("Adres beklenmediği halde adres alındı")
+        # Yeni konuşma başlat
+        self.chatbot.conversation_manager.create_conversation(chat_id)
+        # Adres mesajını kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
+        # Adresi kaydet
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'adres': message_text,
+            'aciklama_bekleniyor': True
+        })
+        yanit = "Belirttiğiniz adreste yaşadığınız sorunu detaylı bir şekilde açıklayınız."
+        # Bot yanıtını kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _benzerlik_hesapla(self, s1: str, s2: str) -> float:
+        """İki string arasındaki benzerlik oranını hesaplar (0-1 arası)"""
+        if len(s1) == 0 or len(s2) == 0:
+            return 0.0
+            
+        # Levenshtein mesafesi hesaplama
+        distances = {}
+        for i in range(-1, len(s1)):
+            distances[(i, -1)] = i + 1
+        for j in range(-1, len(s2)):
+            distances[(-1, j)] = j + 1
+            
+        for i in range(len(s1)):
+            for j in range(len(s2)):
+                if s1[i] == s2[j]:
+                    distances[(i, j)] = distances[(i - 1, j - 1)]
+                else:
+                    distances[(i, j)] = min(distances[(i - 1, j)], 
+                                          distances[(i, j - 1)],
+                                          distances[(i - 1, j - 1)]) + 1
+                                          
+        # Benzerlik oranı hesaplama
+        max_length = max(len(s1), len(s2))
+        if max_length == 0:
+            return 1.0
+        return 1 - (distances[(len(s1) - 1, len(s2) - 1)] / max_length)
+
+    def _karsilama_mesaji_mi(self, message_text: str) -> bool:
+        """Karşılama mesajı olup olmadığını kontrol eder"""
+        # Temel karşılama kelimeleri
+        karsilama_kelimeleri = ["merhaba", "selam", "selamun", "hi", "hello", "selamlar"]
+        
+        # Mesajı temizle ve kelimelere ayır
+        mesaj = ''.join(c.lower() for c in message_text if c.isalnum() or c.isspace())
+        kelimeler = mesaj.split()
+        
+        # Her kelime için benzerlik kontrolü
+        for kelime in kelimeler:
+            for karsilama in karsilama_kelimeleri:
+                if self._benzerlik_hesapla(kelime, karsilama) > 0.75:  # %75 benzerlik eşiği
+                    return True
+        return False
+        
+    def _tesekkur_mesaji_mi(self, message_text: str) -> bool:
+        """Teşekkür mesajı olup olmadığını kontrol eder"""
+        # Temel teşekkür kelimeleri
+        tesekkur_kelimeleri = ["teşekkür", "sağol", "eyvallah", "teşekkürler", "sağolasın"]
+        
+        # Mesajı temizle ve kelimelere ayır
+        mesaj = ''.join(c.lower() for c in message_text if c.isalnum() or c.isspace())
+        kelimeler = mesaj.split()
+        
+        # Her kelime için benzerlik kontrolü
+        for kelime in kelimeler:
+            for tesekkur in tesekkur_kelimeleri:
+                if self._benzerlik_hesapla(kelime, tesekkur) > 0.75:  # %75 benzerlik eşiği
+                    return True
+        return False
+        
+    def _gule_gule_mesaji_mi(self, message_text: str) -> bool:
+        """Güle güle mesajı olup olmadığını kontrol eder"""
+        # Temel güle güle kalıpları
+        gule_gule_kaliplari = [
+            "güle güle",
+            "hoşça kal",
+            "görüşürüz",
+            "iyi günler",
+            "iyi akşamlar",
+            "bay bay",
+            "bye",
+            "by by"
+        ]
+        
+        # Mesajı temizle
+        mesaj = ''.join(c.lower() for c in message_text if c.isalnum() or c.isspace())
+        
+        # Hem tam mesaj hem de kelime bazlı kontrol
+        for kalip in gule_gule_kaliplari:
+            temiz_kalip = ''.join(c.lower() for c in kalip if c.isalnum() or c.isspace())
+            if self._benzerlik_hesapla(mesaj, temiz_kalip) > 0.75:  # %75 benzerlik eşiği
+                return True
+                
+        return False
+        
+    def _karsilama_mesaji_isle(self, chat_id: str) -> None:
+        """Karşılama mesajını işler"""
+        print("Yeni konuşma başlatılıyor...")
+        # Eğer aktif konuşma yoksa yeni konuşma başlat
+        if not self.chatbot.conversation_manager.get_conversation_state(chat_id):
+            self.chatbot.conversation_manager.create_conversation(chat_id)
+        karsilama_metni = "Merhaba👋 X Belediyesi'nin yapay zeka robotuyum. Sizlere yardımcı olacağım. 😊"
+        # Karşılama mesajını kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, karsilama_metni, kimden='bot')
+        self.chatbot.send_text_message(chat_id, karsilama_metni)
+        karsilama_butonlari = self.chatbot.karsilama_butonlari_olustur(chat_id)
+        self.chatbot.send_interactive_message(chat_id, karsilama_butonlari)
+        
+    def _tesekkur_mesaji_isle(self, chat_id: str) -> None:
+        """Teşekkür mesajını işler"""
+        print("Teşekkür mesajı alındı")
+        yanit = "Rica ederim 😊"
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _gule_gule_mesaji_isle(self, chat_id: str) -> None:
+        """Güle güle mesajını işler"""
+        print("Güle güle mesajı alındı")
+        yanit = "İyi günler dilerim 👋 Tekrar görüşmek üzere!"
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        self.chatbot.conversation_manager.complete_conversation(chat_id)
+        
+    def _anlamli_mesaj_isle(self, message_text: str, chat_id: str, siniflandirma_sonucu: Any) -> None:
+        """Anlamlı mesajı işler"""
+        print(f"Departman ve mesaj tipi belirlendi: {siniflandirma_sonucu.departman} - {siniflandirma_sonucu.kategori}")
+        # Yeni konuşma başlat
+        self.chatbot.conversation_manager.create_conversation(chat_id)
+        # Konuşma durumunu güncelle
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'son_departman': siniflandirma_sonucu.departman,
+            'son_kategori': siniflandirma_sonucu.kategori,
+            'aciklama': message_text,
+            'adres_bekleniyor': True
+        })
+        yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _mevcut_durum_kontrol_isle(self, message_text: str, chat_id: str, durum: Dict[str, Any]) -> None:
+        """Mevcut durum kontrolünü işler"""
+        # Eğer adres bekleniyorsa
+        if durum.get('adres_bekleniyor') == True and self.chatbot.belediye_bot.adres_kontrol(message_text):
+            print("Adres alındı, talep tamamlanıyor")
+            self._talep_tamamla(chat_id, durum, message_text)
+            return True
+            
+        # Açıklama bekleniyorsa
+        elif durum.get('aciklama_bekleniyor') == True:
+            print("Açıklama alındı, adres isteniyor")
+            self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+                'aciklama': message_text,
+                'aciklama_bekleniyor': False,
+                'adres_bekleniyor': True
+            })
+            yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
+            self.chatbot.send_text_message(chat_id, yanit)
+            return True
+        return False
+            
+    def _mesaj_tipi_secimi_isle(self, button_title: str, chat_id: str) -> None:
+        """Mesaj tipi seçimini işler"""
+        print(f"Mesaj tipi seçildi: {button_title}")
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'son_kategori': button_title.lower()
+        })
+        # Buton seçimini kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, button_title, kimden='kullanıcı')
+        departman_butonlari = self.chatbot.departman_butonlari_olustur(chat_id, button_title)
+        self.chatbot.send_interactive_message(chat_id, departman_butonlari)
+        
+    def _departman_secimi_isle(self, button_title: str, chat_id: str) -> None:
+        """Departman seçimini işler"""
+        print(f"Departman seçildi: {button_title}")
+        durum = self.chatbot.conversation_manager.get_conversation_state(chat_id)
+        kategori = durum.get('son_kategori', MesajTipi.BILGI.value)
+        
+        # Departman seçimini kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, button_title, kimden='kullanıcı')
+        
+        self.chatbot.conversation_manager.update_conversation_state(chat_id, {
+            'son_departman': button_title,
+            'aciklama_bekleniyor': True
+        })
+        
+        yanit = f"{button_title} departmanı ile ilgili {kategori}inizi detaylı bir şekilde açıklayınız."
+        # Bot yanıtını kaydet
+        self.chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
+        self.chatbot.send_text_message(chat_id, yanit)
+        
+    def _talep_tamamla(self, chat_id: str, durum: Dict[str, Any], adres: Optional[str] = None) -> None:
+        """Talebi tamamlar"""
+        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_kategori')} talebiniz alınmıştır."
+        if adres:
+            yanit += f"\nAdres: {adres}"
+        if durum.get('fotograflar'):
+            yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
+        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
+        self.chatbot.send_text_message(chat_id, yanit)
+        self.chatbot.conversation_manager.complete_conversation(chat_id)
+        
+    def _konum_ile_talep_tamamla(self, chat_id: str, durum: Dict[str, Any], konum_str: str) -> None:
+        """Konum ile talebi tamamlar"""
+        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_kategori')} talebiniz alınmıştır."
+        if durum.get('fotograflar'):
+            yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
+        ##yanit += f"\nKonum: {konum_str}"
+        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
+        self.chatbot.send_text_message(chat_id, yanit)
+        self.chatbot.conversation_manager.complete_conversation(chat_id)
+        
+    def _fotograf_ile_talep_tamamla(self, chat_id: str, durum: Dict[str, Any]) -> None:
+        """Fotoğraf ile talebi tamamlar"""
+        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_kategori')} talebiniz alınmıştır."
+        yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
+        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
+        self.chatbot.send_text_message(chat_id, yanit)
+        self.chatbot.conversation_manager.complete_conversation(chat_id)
+
 app = Flask(__name__)
 CORS(app)
 chatbot = BelediyeChatbot()
+webhook_isleyici = WebhookIsleyici(chatbot)
 
 @app.route('/')
 def home():
@@ -27,332 +477,12 @@ def webhook():
             return jsonify({"status": "error", "message": "Invalid webhook data"}), 400
             
         for message in data['messages']:
-            if message.get('from_me', False):
-                print("Kendi gönderdiğimiz mesaj, işlenmeyecek")
-                continue
-                
-            print("\n--- Yeni Mesaj İşleniyor ---")
-            message_type = message.get('type')
-            chat_id = message.get('chat_id', '').split('@')[0]
+            webhook_isleyici.mesaj_isle(message)
             
-            if message_type == 'text':
-                print("\n=== METİN MESAJI ALINDI ===")
-                message_text = message.get('text', {}).get('body', '')
-                print(f"Mesaj içeriği: {message_text}")
-                
-                # Mesajı kaydet
-                chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
-                
-                durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                print(f"Mevcut durum: {durum}")
-                
-                if durum and durum.get('aciklama_bekleniyor') == True:
-                    print("DURUM: Açıklama bekleniyor durumunda mesaj alındı")
-                    
-                    # Konuşma durumunu güncelle
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'aciklama': message_text,
-                        'aciklama_bekleniyor': False
-                    })
-                    
-                    # Eğer adres zaten varsa talebi tamamla
-                    if durum.get('adres'):
-                        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_mesaj_tipi')} talebiniz alınmıştır."
-                        if durum.get('fotograflar'):
-                            yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
-                        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
-                        print(f"Talep tamamlanıyor. Gönderilecek yanıt: {yanit}")
-                        chatbot.send_text_message(chat_id, yanit)
-                        chatbot.conversation_manager.complete_conversation(chat_id)
-                    else:
-                        # Adres iste
-                        print("Adres isteniyor...")
-                        yeni_durum = durum.copy()  # Mevcut durumu kopyala
-                        yeni_durum['adres_bekleniyor'] = True
-                        chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
-                        yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
-                        chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({'status': 'success'})
-                
-                # Adres kontrolü
-                if chatbot.nlp_model.adres_kontrol(message_text.lower()):
-                    print("Metin içinde adres tespit edildi")
-                    durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                    
-                    if durum and durum.get('adres_bekleniyor') == True:
-                        print("Adres bekleniyor durumunda adres alındı")
-                        # Adres mesajını kaydet
-                        chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
-                        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_mesaj_tipi')} talebiniz alınmıştır."
-                        if durum.get('fotograflar'):
-                            yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
-                        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
-                        # Bot yanıtını kaydet
-                        chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                        chatbot.send_text_message(chat_id, yanit)
-                        chatbot.conversation_manager.complete_conversation(chat_id)
-                        return jsonify({"status": "success"}), 200
-                    else:
-                        print("Adres beklenmediği halde adres alındı")
-                        # Yeni konuşma başlat
-                        chatbot.conversation_manager.create_conversation(chat_id)
-                        # Adres mesajını kaydet
-                        chatbot.conversation_manager.add_message(chat_id, message_text, kimden='kullanıcı')
-                        # Adresi kaydet
-                        chatbot.conversation_manager.update_conversation_state(chat_id, {
-                            'adres': message_text,
-                            'aciklama_bekleniyor': True
-                        })
-                        yanit = "Belirttiğiniz adreste yaşadığınız sorunu detaylı bir şekilde açıklayınız."
-                        # Bot yanıtını kaydet
-                        chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                        chatbot.send_text_message(chat_id, yanit)
-                        return jsonify({"status": "success"}), 200
-                
-                # Karşılama mesajlarını kontrol et
-                karsilama_mesajlari = ["merhaba", "selam", "selamlar", "merhabalar", "hi", "hello", "selamın aleyküm"]
-                tesekkur_mesajlari = ["teşekkürler", "teşekkür ederim", "sağolun", "eyvallah", "teşekkür"]
-                gule_gule_mesajlari = ["güle güle", "hoşça kal", "görüşürüz", "iyi günler", "iyi akşamlar"]
-                
-                if message_text.lower() in karsilama_mesajlari:
-                    print("Yeni konuşma başlatılıyor...")
-                    # Eğer aktif konuşma yoksa yeni konuşma başlat
-                    if not chatbot.conversation_manager.get_conversation_state(chat_id):
-                        chatbot.conversation_manager.create_conversation(chat_id)
-                    karsilama_metni = "Merhaba👋 X Belediyesi'nin yapay zeka robotuyum. Sizlere yardımcı olacağım. 😊"
-                    # Karşılama mesajını kaydet
-                    chatbot.conversation_manager.add_message(chat_id, karsilama_metni, kimden='bot')
-                    chatbot.send_text_message(chat_id, karsilama_metni)
-                    karsilama_butonlari = chatbot.karsilama_butonlari_olustur(chat_id)
-                    chatbot.send_interactive_message(chat_id, karsilama_butonlari)
-                    return jsonify({"status": "success"}), 200
-                
-                elif message_text.lower() in tesekkur_mesajlari:
-                    print("Teşekkür mesajı alındı")
-                    yanit = "Rica ederim 😊"
-                    chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-                    
-                elif message_text.lower() in gule_gule_mesajlari:
-                    print("Güle güle mesajı alındı")
-                    yanit = "İyi günler dilerim 👋 Tekrar görüşmek üzere!"
-                    chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                    chatbot.send_text_message(chat_id, yanit)
-                    chatbot.conversation_manager.complete_conversation(chat_id)
-                    return jsonify({"status": "success"}), 200
-                
-                # Eğer anlamlı bir mesaj ise ve departman/mesaj tipi belirlenebilmişse
-                elif departman != 'Bilinmiyor' and mesaj_tipi != 'bilgi isteme':
-                    print(f"Departman ve mesaj tipi belirlendi: {departman} - {mesaj_tipi}")
-                    # Yeni konuşma başlat
-                    chatbot.conversation_manager.create_conversation(chat_id)
-                    # Konuşma durumunu güncelle
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'son_departman': departman,
-                        'son_mesaj_tipi': mesaj_tipi,
-                        'aciklama': message_text,
-                        'adres_bekleniyor': True
-                    })
-                    yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-                
-                # Mevcut konuşma durumunu kontrol et
-                durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                if durum:
-                    # Eğer adres bekleniyorsa
-                    if durum.get('adres_bekleniyor') == True and ('mahalle' in message_text.lower() or 'mah' in message_text.lower() or 'cadde' in message_text.lower() or 'sokak' in message_text.lower() or 'asfaltı' in message_text.lower()):
-                        print("Adres alındı, talep tamamlanıyor")
-                        yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_mesaj_tipi')} talebiniz alınmıştır.\nKonu: {durum.get('aciklama')}\nAdres: {message_text}"
-                        if durum.get('fotograflar'):
-                            yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
-                        yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
-                        chatbot.send_text_message(chat_id, yanit)
-                        chatbot.conversation_manager.complete_conversation(chat_id)
-                        return jsonify({"status": "success"}), 200
-                    
-                    # Açıklama bekleniyorsa
-                    elif durum.get('aciklama_bekleniyor') == True:
-                        print("Açıklama alındı, adres isteniyor")
-                        chatbot.conversation_manager.update_conversation_state(chat_id, {
-                            'aciklama': message_text,
-                            'aciklama_bekleniyor': False,
-                            'adres_bekleniyor': True
-                        })
-                        yanit = "📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
-                        chatbot.send_text_message(chat_id, yanit)
-                        return jsonify({"status": "success"}), 200
-                
-                # Hiçbir koşul sağlanmadıysa
-                print("Mesaj anlaşılamadı")
-                chatbot.send_text_message(chat_id, "Lütfen talebinizi daha açık bir şekilde belirtir misiniz?")
-            
-            elif message_type == 'interactive' or message_type == 'reply':
-                # Buton yanıtını al
-                button_id = None
-                button_title = None
-                
-                if message_type == 'reply':
-                    reply_data = message.get('reply', {})
-                    if reply_data.get('type') == 'list_reply':
-                        button_id = reply_data.get('list_reply', {}).get('id', '')
-                        button_title = reply_data.get('list_reply', {}).get('title', '')
-                elif message_type == 'interactive':
-                    button_reply = message.get('interactive', {}).get('list_reply', {})
-                    button_title = button_reply.get('title', '')
-                    button_id = button_reply.get('id', '')
-                
-                print(f"Buton yanıtı alındı - ID: {button_id}, Title: {button_title}")
-                
-                # Şikayet/Talep/Öneri seçimi ise
-                if button_title in ["Şikayet", "Talep", "Öneri"]:
-                    print(f"Mesaj tipi seçildi: {button_title}")
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'son_mesaj_tipi': button_title.lower()
-                    })
-                    # Buton seçimini kaydet
-                    chatbot.conversation_manager.add_message(chat_id, button_title, kimden='kullanıcı')
-                    departman_butonlari = chatbot.departman_butonlari_olustur(chat_id, button_title)
-                    chatbot.send_interactive_message(chat_id, departman_butonlari)
-                    return jsonify({"status": "success"}), 200
-                
-                # Departman seçimi ise
-                elif button_title in ["Temizlik İşleri", "Park ve Bahçeler", "Fen İşleri", "Zabıta", "Su ve Kanalizasyon", "Veteriner İşleri", "Diğer"]:
-                    print(f"Departman seçildi: {button_title}")
-                    durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                    mesaj_tipi = durum.get('son_mesaj_tipi', 'bilgi isteme')
-                    
-                    # Departman seçimini kaydet
-                    chatbot.conversation_manager.add_message(chat_id, button_title, kimden='kullanıcı')
-                    
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'son_departman': button_title,
-                        'aciklama_bekleniyor': True
-                    })
-                    
-                    yanit = f"{button_title} departmanı ile ilgili {mesaj_tipi}inizi detaylı bir şekilde açıklayınız."
-                    # Bot yanıtını kaydet
-                    chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-
-            elif message_type == 'location':
-                print("\n=== KONUM MESAJI ALINDI ===")
-                location_data = message.get('location', {})
-                latitude = location_data.get('latitude')
-                longitude = location_data.get('longitude')
-                konum_str = f"Enlem: {latitude}, Boylam: {longitude}"
-                print(f"Konum bilgisi: {konum_str}")
-                
-                # Konum mesajını kaydet
-                chatbot.conversation_manager.add_message(chat_id, konum_str, kimden='kullanıcı')
-                
-                durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                print(f"Mevcut durum: {durum}")
-
-                if durum and durum.get('adres_bekleniyor') == True:
-                    print("DURUM: Adres bekleniyor durumunda konum alındı")
-                    
-                    # Konuşma durumunu güncelle
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'konum': konum_str,
-                        'adres': konum_str,
-                        'adres_bekleniyor': False
-                    })
-                    
-                    # Güncel durumu al
-                    durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                    
-                    # Yanıt mesajını oluştur
-                    yanit = f"{durum.get('son_departman')} departmanına {durum.get('son_mesaj_tipi')} talebiniz alınmıştır."
-                    if durum.get('fotograflar'):
-                        yanit += f"\nEklenen Fotoğraf Sayısı: {len(durum.get('fotograflar'))}"
-                    yanit += "\nEkiplerimiz en kısa sürede ilgilenicek ve tarafınıza geri dönüş yapacaktır."
-                    
-                    print(f"Gönderilecek yanıt: {yanit}")
-                    
-                    # Yanıtı kaydet ve gönder
-                    chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                    chatbot.send_text_message(chat_id, yanit)
-                    
-                    # Konuşmayı tamamla
-                    chatbot.conversation_manager.complete_conversation(chat_id)
-                else:
-                    print("DURUM: Adres beklenmediği halde konum alındı")
-                    # Konumu kaydet
-                    chatbot.conversation_manager.update_conversation_state(chat_id, {
-                        'konum': konum_str,
-                        'adres': konum_str,
-                        'aciklama_bekleniyor': True
-                    })
-                    
-                    yanit = "Paylaştığınız konumda yaşadığınız sorunu detaylı bir şekilde açıklayınız."
-                    # Bot yanıtını kaydet
-                    chatbot.conversation_manager.add_message(chat_id, yanit, kimden='bot')
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-
-            elif message_type == 'image':
-                print("\n=== FOTOĞRAF MESAJI ALINDI ===")
-                image_data = message.get('image', {})
-                image_id = image_data.get('id')
-                image_preview = image_data.get('preview')  # Base64 preview
-                print(f"Fotoğraf ID: {image_id}")
-                
-                # Konuşma durumunu kontrol et
-                durum = chatbot.conversation_manager.get_conversation_state(chat_id)
-                print(f"Mevcut durum: {durum}")
-                
-                if durum and (durum.get('son_departman') and durum.get('son_mesaj_tipi')):
-                    print("DURUM: Aktif bir talep var, fotoğraf ekleniyor")
-                    # Fotoğrafı mevcut talebe ekle
-                    yeni_durum = durum.copy()
-                    fotograflar = yeni_durum.get('fotograflar', [])
-                    fotograflar.append({
-                        'id': image_id,
-                        'preview': image_preview,
-                        'mime_type': image_data.get('mime_type'),
-                        'width': image_data.get('width'),
-                        'height': image_data.get('height')
-                    })
-                    yeni_durum['fotograflar'] = fotograflar
-                    chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
-                    
-                    yanit = "Fotoğrafınız talebe eklenmiştir. Başka fotoğraf eklemek isterseniz gönderebilirsiniz."
-                    if not durum.get('adres'):
-                        yanit += "\n📍Konu hakkında sizlere destek olabilmemiz adına lütfen adres yazınız veya konumunuzu paylaşınız."
-                    
-                    print(f"Gönderilecek yanıt: {yanit}")
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-                else:
-                    print("DURUM: Aktif talep yok, yeni konuşma başlatılıyor")
-                    # Yeni konuşma başlat
-                    chatbot.conversation_manager.create_conversation(chat_id)
-                    yeni_durum = {
-                        'fotograflar': [{
-                            'id': image_id,
-                            'preview': image_preview,
-                            'mime_type': image_data.get('mime_type'),
-                            'width': image_data.get('width'),
-                            'height': image_data.get('height')
-                        }],
-                        'aciklama_bekleniyor': True
-                    }
-                    chatbot.conversation_manager.update_conversation_state(chat_id, yeni_durum)
-                    
-                    yanit = "Paylaşımınız hakkında yardımcı olabilmek adına sorununuzu açıklar mısınız?"
-                    print(f"Gönderilecek yanıt: {yanit}")
-                    chatbot.send_text_message(chat_id, yanit)
-                    return jsonify({"status": "success"}), 200
-
         return jsonify({"status": "success"}), 200
         
     except Exception as e:
-        print(f"Hata oluştu: {str(e)}")
-        import traceback
-        print(traceback.format_exc())
+        print(f"Webhook işleme hatası: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
 @app.route('/webhook', methods=['GET'])
@@ -362,15 +492,14 @@ def verify_webhook():
     token = request.args.get('hub.verify_token')
     challenge = request.args.get('hub.challenge')
     
-    print(f"Doğrulama isteği: mode={mode}, token={token}, challenge={challenge}")  # Debug için
-    
     if mode and token:
-        if mode == "subscribe" and token == os.environ.get('WAAPI_TOKEN'):
-            if challenge:
-                return challenge, 200
-            return jsonify({"status": "success"}), 200
-    
-    return jsonify({"status": "error", "message": "Invalid verification"}), 403
+        if mode == 'subscribe' and token == os.environ.get('WHAPI_TOKEN'):
+            print('Webhook doğrulandı!')
+            return challenge
+        else:
+            return 'Forbidden', 403
+            
+    return 'Bad Request', 400
 
 if __name__ == '__main__':
-    app.run(debug=True) 
+    app.run(debug=True, port=8080) 

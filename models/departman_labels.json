@@ -1,0 +1,20 @@
+{
+    "departman_to_id": {
+        "Sosyal, Kültürel ve Spor Hizmetleri": 0,
+        "Teknik ve Altyapı Hizmetleri": 1,
+        "Temizlik İşleri": 2,
+        "Ulaşım Hizmetleri": 3,
+        "Veteriner İşleri": 4,
+        "Zabıta Müdürlüğü": 5,
+        "İdari ve Destek Hizmetleri": 6
+    },
+    "id_to_departman": {
+        "0": "Sosyal, Kültürel ve Spor Hizmetleri",
+        "1": "Teknik ve Altyapı Hizmetleri",
+        "2": "Temizlik İşleri",
+        "3": "Ulaşım Hizmetleri",
+        "4": "Veteriner İşleri",
+        "5": "Zabıta Müdürlüğü",
+        "6": "İdari ve Destek Hizmetleri"
+    }
+}

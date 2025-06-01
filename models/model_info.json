@@ -1,0 +1,19 @@
+{
+    "model_name": "dbmdz/bert-base-turkish-cased",
+    "kategoriler": [
+        "Bilgi İsteme",
+        "Talep",
+        "Şikayet"
+    ],
+    "departmanlar": [
+        "Sosyal, Kültürel ve Spor Hizmetleri",
+        "Teknik ve Altyapı Hizmetleri",
+        "Temizlik İşleri",
+        "Ulaşım Hizmetleri",
+        "Veteriner İşleri",
+        "Zabıta Müdürlüğü",
+        "İdari ve Destek Hizmetleri"
+    ],
+    "egitim_tarihi": "2025-04-19 17:24:54",
+    "veri_sayisi": 842
+}

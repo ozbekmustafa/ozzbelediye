@@ -2,6 +2,7 @@ from pymongo import MongoClient
 from datetime import datetime, timedelta
 import os
 from dotenv import load_dotenv
+from typing import Optional
 
 load_dotenv()
 
@@ -285,3 +286,27 @@ class ConversationManager:
             stats['total_messages'] += len(daily_record['active_conversation'].get('messages', []))
             
         return stats 
+
+    def get_last_message_time(self, user_id: str) -> Optional[datetime]:
+        """Kullanıcının son mesaj zamanını getirir"""
+        daily_record = self._get_today_conversation(user_id)
+        
+        if not daily_record:
+            return None
+            
+        # Aktif konuşmadaki son mesaj zamanını kontrol et
+        if daily_record.get('active_conversation'):
+            messages = daily_record['active_conversation'].get('messages', [])
+            if messages:
+                return messages[-1]['timestamp']
+                
+        # Tamamlanmış konuşmalardaki son mesaj zamanını kontrol et
+        last_message_time = None
+        for conv in daily_record.get('conversations', []):
+            messages = conv.get('messages', [])
+            if messages:
+                message_time = messages[-1]['timestamp']
+                if not last_message_time or message_time > last_message_time:
+                    last_message_time = message_time
+                    
+        return last_message_time 

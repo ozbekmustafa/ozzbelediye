@@ -1,0 +1,12 @@
+{
+    "kategori_to_id": {
+        "Bilgi İsteme": 0,
+        "Talep": 1,
+        "Şikayet": 2
+    },
+    "id_to_kategori": {
+        "0": "Bilgi İsteme",
+        "1": "Talep",
+        "2": "Şikayet"
+    }
+}
