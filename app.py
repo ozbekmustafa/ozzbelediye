@@ -102,7 +102,7 @@ class WebhookIsleyici:
         # Anlamlı mesaj kontrolü
         siniflandirma_sonucu = self.chatbot.mesaj_siniflandir(message_text)
         if siniflandirma_sonucu.departman != None and siniflandirma_sonucu.kategori != None:
-            self._anlamli_mesaj_isle(message_text, chat_id, siniflandirma_sonucu)
+            self._anlamli_mesaj_isle(message_text, chat_id, siniflandirma_sonucu, durum)
             return
             
         # Mevcut konuşma durumu kontrolü
@@ -147,13 +147,12 @@ class WebhookIsleyici:
         longitude = location_data.get('longitude')
         konum_str = f"Enlem: {latitude}, Boylam: {longitude}"
         print(f"Konum bilgisi: {konum_str}")
-        
-        # Konum mesajını kaydet
-        self.chatbot.conversation_manager.add_message(chat_id, konum_str, kimden='kullanıcı')
-        
+
         # Konuşma durumunu kontrol et
         durum = self.chatbot.conversation_manager.get_conversation_state(chat_id)
         if durum and durum.get('adres_bekleniyor') == True:
+            # Konum mesajını kaydet
+            self.chatbot.conversation_manager.add_message(chat_id, konum_str, kimden='kullanıcı')
             self._konum_ile_talep_tamamla(chat_id, durum, konum_str)
             return
             
@@ -368,11 +367,13 @@ class WebhookIsleyici:
         self.chatbot.send_text_message(chat_id, yanit)
         self.chatbot.conversation_manager.complete_conversation(chat_id)
         
-    def _anlamli_mesaj_isle(self, message_text: str, chat_id: str, siniflandirma_sonucu: Any) -> None:
+    def _anlamli_mesaj_isle(self, message_text: str, chat_id: str, siniflandirma_sonucu: Any, durum: Dict[str, Any]) -> None:
         """Anlamlı mesajı işler"""
         print(f"Departman ve mesaj tipi belirlendi: {siniflandirma_sonucu.departman} - {siniflandirma_sonucu.kategori}")
-        # Yeni konuşma başlat
-        self.chatbot.conversation_manager.create_conversation(chat_id)
+        if durum.get('status') != 'active':
+            # Yeni konuşma başlat
+            self.chatbot.conversation_manager.create_conversation(chat_id)
+
         # Konuşma durumunu güncelle
         self.chatbot.conversation_manager.update_conversation_state(chat_id, {
             'son_departman': siniflandirma_sonucu.departman,
